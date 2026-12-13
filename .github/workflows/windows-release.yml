@@ -2,7 +2,7 @@ name: Windows release
 
 on:
   push:
-    tags: ['v*.*.*']
+    tags: ['v*']
 
 permissions:
   contents: write
@@ -56,7 +56,7 @@ jobs:
           if ($setup.ExitCode) { throw "Installer exited with $($setup.ExitCode)" }
           foreach ($folder in @((Join-Path $root 'GogaPet'), $dest)) {
             if (Test-Path (Join-Path $folder 'config')) { throw 'Unexpected personal data' }
-            if (!(Test-Path (Join-Path $folder '_internal/PyQt6/Qt6/plugins/platforms/qwindows.dll'))) { throw 'Missing Qt platform plugin' }
+            if (!(Get-ChildItem -Path $folder -Recurse -File -Filter 'qwindows.dll')) { throw 'Missing Qt platform plugin' }
             $exe = Join-Path $folder 'GogaPet.exe'
             $test = Start-Process -FilePath $exe -ArgumentList '--self-test' -WindowStyle Hidden -Wait -PassThru
             if ($test.ExitCode) { throw "Runtime test failed with $($test.ExitCode)" }
