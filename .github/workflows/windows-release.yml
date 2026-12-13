@@ -1,0 +1,75 @@
+name: Windows release
+
+on:
+  push:
+    tags: ['v*.*.*']
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+          architecture: x64
+      - name: Check tag and install build dependencies
+        run: |
+          if ($env:GITHUB_REF_NAME -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') { throw 'Expected vX.Y.Z' }
+          python -m pip install --only-binary=:all: -r requirements.txt pyinstaller
+      - name: Check input and actual animation frames
+        run: |
+          python scripts/test_interaction.py
+          if ($LASTEXITCODE) { throw 'Interaction checks failed' }
+          python scripts/verify_work_skins.py
+          if ($LASTEXITCODE) { throw 'WebP verification failed' }
+          python scripts/test_render_replay.py
+          if ($LASTEXITCODE) { throw 'Qt replay failed' }
+      - name: Package Windows x64 and compile installer
+        run: |
+          $version = $env:GITHUB_REF_NAME.Substring(1)
+          ./packaging/build.ps1 -Version $version
+          $compiler = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (!(Test-Path -LiteralPath $compiler)) {
+            choco install innosetup -y --no-progress
+            if ($LASTEXITCODE) { throw 'Inno Setup unavailable' }
+          }
+          & $compiler "/DMyAppVersion=$version" packaging/installer.iss
+          if ($LASTEXITCODE) { throw 'Installer build failed' }
+      - name: Run both EXEs from a fresh extraction and a silent install
+        run: |
+          $root = Join-Path $env:RUNNER_TEMP '桌宠验收'
+          New-Item -ItemType Directory -Path $root -Force | Out-Null
+          python -m zipfile -e dist/GogaPet-Windows-Portable.zip $root
+          if ($LASTEXITCODE) { throw 'Extract failed' }
+          $dest = Join-Path $root 'Installed'
+          $setup = Start-Process -FilePath ./dist/GogaPet-Windows-Setup.exe -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /NOICONS /DIR=""$dest""" -Wait -PassThru -WindowStyle Hidden
+          if ($setup.ExitCode) { throw "Installer exited with $($setup.ExitCode)" }
+          foreach ($folder in @((Join-Path $root 'GogaPet'), $dest)) {
+            if (Test-Path (Join-Path $folder 'config')) { throw 'Unexpected personal data' }
+            if (!(Test-Path (Join-Path $folder '_internal/PyQt6/Qt6/plugins/platforms/qwindows.dll'))) { throw 'Missing Qt platform plugin' }
+            $exe = Join-Path $folder 'GogaPet.exe'
+            $test = Start-Process -FilePath $exe -ArgumentList '--self-test' -WindowStyle Hidden -Wait -PassThru
+            if ($test.ExitCode) { throw "Runtime test failed with $($test.ExitCode)" }
+          }
+      - name: Publish verified binaries and hashes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $packages = @('dist/GogaPet-Windows-Setup.exe', 'dist/GogaPet-Windows-Portable.zip')
+          $packages | ForEach-Object {
+            $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $_).Hash.ToLowerInvariant()
+            "$hash  $(Split-Path -Leaf $_)"
+          } | Set-Content dist/SHA256SUMS.txt -Encoding ascii
+          gh release create $env:GITHUB_REF_NAME @packages dist/SHA256SUMS.txt --repo $env:GITHUB_REPOSITORY --verify-tag --latest --title "咕咕嘎嘎桌宠 · 七日换装版 $env:GITHUB_REF_NAME" --notes-file packaging/RELEASE.md
+          if ($LASTEXITCODE) { throw 'GitHub release failed' }
+          gh release view $env:GITHUB_REF_NAME --repo $env:GITHUB_REPOSITORY --json assets,url

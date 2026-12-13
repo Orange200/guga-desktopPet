@@ -21,6 +21,10 @@ def _ensure_single_instance() -> bool:
 
 
 def main() -> int:
+    if sys.argv[1:] == ["--self-test"]:
+        # Test the packaged runtime without disturbing a running pet or its settings.
+        from src.package_check import check_package
+        return check_package()
     if not _ensure_single_instance():
         return 0
     app = QApplication(sys.argv)

@@ -1,23 +1,24 @@
-#ifndef MyAppVersion
+﻿#ifndef MyAppVersion
   #define MyAppVersion "1.0.0"
 #endif
 
-#define MyAppName "咕咕嘎嘎视频桌宠"
+#define MyAppName "咕咕嘎嘎桌宠 · 七日换装版"
 #define MyAppEnName "GogaPet"
 #define MyAppPublisher "Orange200"
 #define MyAppURL "https://github.com/Orange200/guga-desktopPet"
 #define MyAppExeName "GogaPet.exe"
 
 [Setup]
-AppId={{8C9B6E4A-2D3F-4E7B-9A1C-5F0D2E8B4A11}
+AppId={{429E039C-8237-4820-9477-B694D1D6398F}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
+AppMutex=Global\VideoPet_SingleInstance_v1
 AppVerName={#MyAppName} {#MyAppVersion}
 AppPublisher={#MyAppPublisher}
 AppPublisherURL={#MyAppURL}
 AppSupportURL={#MyAppURL}/issues
 AppUpdatesURL={#MyAppURL}/releases
-DefaultDirName={autopf}\{#MyAppEnName}
+DefaultDirName={localappdata}\Programs\GogaPet-Orange200
 DefaultGroupName={#MyAppName}
 AllowNoIcons=yes
 LicenseFile=..\LICENSE
@@ -29,7 +30,6 @@ Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
 PrivilegesRequired=lowest
-PrivilegesRequiredOverridesAllowed=dialog
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 
@@ -49,8 +49,7 @@ Name: "{group}\Uninstall {#MyAppName}"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
 
 [Registry]
-Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "GogaPet"; ValueData: """{app}\{#MyAppExeName}"""; Flags: uninsdeletevalue; Tasks: autostart
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "GogaPet-Orange200"; ValueData: """{app}\{#MyAppExeName}"""; Flags: uninsdeletevalue; Tasks: autostart
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "Launch {#MyAppName}"; Flags: nowait postinstall skipifsilent
-

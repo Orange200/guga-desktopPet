@@ -1,5 +1,13 @@
 # 咕咕嘎嘎桌宠 · 七日换装版
 
+**[下载安装版 EXE](https://github.com/Orange200/guga-desktopPet/releases/latest/download/GogaPet-Windows-Setup.exe)**　·　[下载免安装版 ZIP](https://github.com/Orange200/guga-desktopPet/releases/latest/download/GogaPet-Windows-Portable.zip)　·　[查看正式发布页](https://github.com/Orange200/guga-desktopPet/releases/latest)
+
+适用于 Windows 10 / 11 x64，已包含 Python 和依赖。更换版本前先右键退出正在运行的桌宠。
+
+- 安装版适合日常使用。双击安装程序，按向导完成安装，开机自启可选。
+- 免安装版请先完整解压到自己可写的目录，再打开 GogaPet 文件夹，双击 GogaPet.exe。保留同级的 _internal 文件夹。
+- GitHub 的 Code → Download ZIP 和 Source code 是源码。要直接运行，请选择上面的 EXE 或免安装 ZIP。
+
 Windows 桌宠，跟着键盘输入打字，移动鼠标时伸手握鼠标，按回车拍桌。保留上班计时、待办清单和下班动画。
 
 <p align="center">
@@ -12,7 +20,7 @@ Windows 桌宠，跟着键盘输入打字，移动鼠标时伸手握鼠标，按
 
 周一到周五依次穿西装、白衬衫、格子衬衫、针织衫和绿卫衣。周六换粉色小猪装，周日换小熊家居服。
 
-## 在 Windows 运行
+## 从源码运行（开发者）
 
 需要 Git 和 Python。开发环境使用 Python 3.13。仓库已包含七套皮肤和下班动画，下载后无需重新生成素材。
 

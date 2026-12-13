@@ -14,8 +14,10 @@ Write-Host "==> Building $AppName v$Version from $RepoRoot" -ForegroundColor Cya
 
 Push-Location $RepoRoot
 try {
-    if (Test-Path $DistDir) { Remove-Item -Recurse -Force $DistDir }
-    if (Test-Path $BuildDir) { Remove-Item -Recurse -Force $BuildDir }
+    if (Test-Path (Join-Path $DistDir "$AppName/config")) {
+        throw "The output directory contains user data. Move it before rebuilding."
+    }
+    New-Item -ItemType Directory -Path $BuildDir -Force | Out-Null
 
     python -m PyInstaller `
         --windowed `
@@ -24,7 +26,10 @@ try {
         --onedir `
         --name $AppName `
         --icon (Join-Path $RepoRoot "assets\app_icon.ico") `
-        --add-data "assets;assets" `
+        --add-data "$(Join-Path $RepoRoot 'assets/skins');assets/skins" `
+        --add-data "$(Join-Path $RepoRoot 'assets/app_icon.ico');assets" `
+        --add-data "$(Join-Path $RepoRoot 'assets/offwork.webp');assets" `
+        --add-data "$(Join-Path $RepoRoot 'assets/offwork_sleep.webp');assets" `
         --distpath $DistDir `
         --workpath $BuildDir `
         --specpath $BuildDir `
@@ -61,11 +66,14 @@ try {
         throw "Expected executable not found at $AppOutDir\$AppName.exe"
     }
 
+    Copy-Item -LiteralPath (Join-Path $RepoRoot "LICENSE") -Destination $AppOutDir
+    Copy-Item -LiteralPath (Join-Path $RepoRoot "packaging/START.txt") -Destination $AppOutDir
     if (-not $SkipZip) {
         $ZipPath = Join-Path $DistDir "GogaPet-Windows-Portable.zip"
-        if (Test-Path $ZipPath) { Remove-Item -Force $ZipPath }
+
         Write-Host "==> Creating portable archive: $ZipPath" -ForegroundColor Cyan
-        Compress-Archive -Path $AppOutDir -DestinationPath $ZipPath -CompressionLevel Optimal
+        python -m zipfile -c $ZipPath $AppOutDir
+        if ($LASTEXITCODE -ne 0) { throw "Creating ZIP failed" }
     }
 
     Write-Host "==> Build completed successfully!" -ForegroundColor Green
