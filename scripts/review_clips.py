@@ -35,12 +35,12 @@ class Review(QWidget):
         tools = QHBoxLayout()
         self.main.addLayout(tools)
         self.skin = QComboBox()
-        for sid in ['fri_hoodie','mon_suit','tue_shirt','wed_plaid','thu_knit','bear','piggy']:
+        for sid in ['wed_plaid','fri_hoodie','mon_suit','tue_shirt','thu_knit','bear','piggy']:
             if sid in self.skins:
                 self.skin.addItem(self.skins[sid]['name'], sid)
         tools.addWidget(self.skin)
         self.action = QComboBox()
-        for text,tag in [('拍桌','slam'),('打字','typing'),('鼠标','mouse'),('待机','idle')]:
+        for text,tag in [('鼠标','mouse'),('打字','typing'),('拍桌','slam'),('待机','idle')]:
             self.action.addItem(text,tag)
         tools.addWidget(self.action)
         self.speed = QComboBox()

@@ -6,10 +6,9 @@ Priority hierarchy (strict):
   3. Mouse movement (plays mouse-wiggling video when moving mouse without typing)
   4. Idle (resting loop)
 
-Uses a silhouette-matched Finite State Machine (FSM) so hands NEVER ghost or teleport:
-  - Pose OUT (hands on keyboard sides): idle[0..96], mouse[0..96], typing[0], slam[0..21]
-  - Pose IN  (hands over keyboard mid): typing[16..96], slam[30..42]
-  - Real video bridge OUT <-> IN      : typing[0..16] forward / backward
+Hands rest at the keyboard sides in idle and typing[0]. Skins can supply
+intermediate frames for reaching the mouse and a wrist-matched return path
+from any typing frame. Older skins retain their original transitions.
 """
 
 from __future__ import annotations
@@ -172,11 +171,8 @@ class KeyBubble:
 
 class GlobalInputDetector:
     """
-    Rock-solid Windows global keyboard & mouse detector.
-    Uses GetAsyncKeyState with proper c_short return type, checking BOTH:
-      - 0x8000 (key currently held down)
-      - 0x0001 (key was pressed at least once since previous poll — never misses fast taps!)
-    Immune to Windows LowLevelHooksTimeout silent unhooking during heavy CPU/GIL work.
+    Poll Windows for held keys and use the recent-press bit as a best-effort
+    hint. Very short taps between polls are not guaranteed to be visible.
     """
 
     def __init__(self) -> None:
@@ -354,7 +350,8 @@ class ClipLoaderThread(QThread):
         self._load_offwork = load_offwork
 
     def run(self) -> None:
-        for tag in ("idle", "typing", "mouse", "slam"):
+        # Load the optional bridge before its destination becomes playable.
+        for tag in ("idle", "typing", "reach", "mouse", "slam"):
             if self.isInterruptionRequested():
                 return
             p = os.path.join(self._skin_dir, f"{tag}.webp")
@@ -378,13 +375,15 @@ class ClipLoaderThread(QThread):
 
 class VideoPetWidget(QWidget):
     # FSM states:
-    #   "idle"            : Pose OUT (idle[0..96] ping-pong)
-    #   "mouse"           : Pose OUT (mouse[0..96] ping-pong, lower priority than typing/slam!)
+    #   "idle"            : Pose OUT (idle loop)
+    #   "reach"           : Reversible bridge between idle and mouse
+    #   "reach_to_slam"   : Finish returning from the mouse, retaining a one-tick Enter
+    #   "mouse"           : Hand on mouse (lower priority than typing/slam)
     #   "enter_typing"    : Real bridge OUT->IN (typing[0..16] forward)
     #   "typing"          : Pose IN  (typing[16..96] ping-pong)
-    #   "retract_to_out"  : Real bridge IN->OUT (typing[16..0] backward) -> mouse (if active) else idle
-    #   "retract_to_slam" : Rapid real pull-back IN->OUT (typing[14..0] fast) -> slam[14..]
-    #   "slam"            : One-shot slam[start..42] (ends in Pose IN) -> typing or retract_to_out
+    #   "retract_to_out"  : Pull back from current typing pose -> mouse or idle
+    #   "retract_to_slam" : Pull back from current typing pose -> slam
+    #   "slam"            : One-shot slam, end pose per skin
 
     def __init__(self) -> None:
         super().__init__()
@@ -425,6 +424,12 @@ class VideoPetWidget(QWidget):
         self.slam_arrs: list[np.ndarray] = []
         self.mouse_frames: list[QPixmap] = []
         self.mouse_arrs: list[np.ndarray] = []
+        self.reach_frames: list[QPixmap] = []
+        self.reach_arrs: list[np.ndarray] = []
+        self._reach_idx = 0.0
+        self._reach_typing = False
+        self._typing_return: list[int] = []
+        self._return_ticks = 0.5
         self.offwork_frames: list[QPixmap] = []
         self.offwork_arrs: list[np.ndarray] = []
         self.offwork_sleep_frames: list[QPixmap] = []
@@ -574,6 +579,9 @@ class VideoPetWidget(QWidget):
         self.idle_frames, self.idle_arrs = load_single_poster(poster_path)
         self.typing_frames, self.typing_arrs = [], []
         self.mouse_frames, self.mouse_arrs = [], []
+        self.reach_frames, self.reach_arrs = [], []
+        self._reach_idx = 0.0
+        self._typing_return = meta.get("typing_return", [])
         self.slam_frames, self.slam_arrs = [], []
         self._state = "idle"
         self._idle_idx = 0.0
@@ -608,6 +616,15 @@ class VideoPetWidget(QWidget):
             self.idle_frames, self.idle_arrs = pms, arrays
         elif tag == "typing":
             self.typing_frames, self.typing_arrs = pms, arrays
+            # Every step must land on an earlier pose. A stale table should
+            # fall back to normal playback, never stall a return or index past it.
+            path = self._typing_return
+            if not (isinstance(path, list) and len(path) == len(arrays)
+                    and path and path[0] == 0
+                    and all(type(j) is int and 0 <= j < i for i, j in enumerate(path[1:], 1))):
+                self._typing_return = []
+        elif tag == "reach":
+            self.reach_frames, self.reach_arrs = pms, arrays
         elif tag == "mouse":
             self.mouse_frames, self.mouse_arrs = pms, arrays
         elif tag == "slam":
@@ -655,6 +672,9 @@ class VideoPetWidget(QWidget):
         if self._state == "mouse" and self.mouse_frames:
             idx = max(0, min(len(self.mouse_frames) - 1, int(round(self._mouse_idx))))
             return self.mouse_frames, self.mouse_arrs, idx
+        if self._state in ("reach", "reach_to_slam") and self.reach_frames:
+            idx = max(0, min(len(self.reach_frames) - 1, int(self._reach_idx + 0.5)))
+            return self.reach_frames, self.reach_arrs, idx
         if self._state == "slam" and self.slam_frames:
             idx = max(0, min(len(self.slam_frames) - 1, int(round(self._slam_idx))))
             return self.slam_frames, self.slam_arrs, idx
@@ -909,8 +929,12 @@ class VideoPetWidget(QWidget):
 
     def _set_key_popups(self, checked: bool) -> None:
         self.settings["show_key_popups"] = bool(checked)
-        if not checked:
+        if checked:
+            # Fixed visual check; no key input is needed to see it.
+            self._spawn_key_bubble("A", 0.5)
+        else:
             self._bubbles.clear()
+        self.update()
         save_settings(self.settings)
 
     def _spawn_key_bubble(self, label: str, norm_x: float) -> None:
@@ -945,6 +969,60 @@ class VideoPetWidget(QWidget):
         self.tray.hide()
         QApplication.quit()
 
+    def _start_reach(self, returning: bool = False, typing: bool = False) -> None:
+        # The bridge contains only the intermediate poses, not idle[0] or
+        # mouse[0]. Never blend an old hand over the wrist in motion.
+        self._prev_arr = None
+        self._seam_t = 1.0
+        self._state = "reach"
+        self._reach_typing = typing
+        self._reach_idx = float(len(self.reach_frames) - 1) if returning else 0.0
+
+    def _start_mouse(self) -> None:
+        if self.reach_frames:
+            self._start_reach()
+        else:
+            self._state = "mouse"
+            self._mouse_idx = 0.0
+            self._mouse_dir = 1.0
+
+    def _advance_reach(self, dt: float, typing: bool, mouse: bool) -> None:
+        # Reverse on the displayed pose, even if the user changes direction
+        # repeatedly. Latch Enter and brief key taps while the hand returns,
+        # even if the desktop stalls longer than the typing debounce period.
+        slam = self._state == "reach_to_slam"
+        self._reach_typing |= typing
+        step = min(1.0, dt * 60.0)
+        self._reach_idx += step if mouse and not (slam or self._reach_typing) else -step
+        if self._reach_idx >= len(self.reach_frames) - 0.5:
+            self._state = "mouse"
+            self._mouse_idx = 0.0
+            self._mouse_dir = 1.0
+        elif self._reach_idx <= -0.5:
+            if slam:
+                self._state = "slam"
+                self._slam_idx = self.slam_start_idle
+                self._slam_impact_fired = False
+            elif self._reach_typing:
+                self._state = "enter_typing"
+                self._typing_idx = 0.0
+                self._typing_dir = 1.0
+            else:
+                self._state = "idle"
+                self._idle_idx = 0.0
+                self._idle_dir = 1.0
+
+    def _advance_return(self, dt: float) -> None:
+        if not self._typing_return:
+            self._typing_idx -= self._retract_fps * dt
+            return
+        # Each precomputed step makes a short wrist movement. Skip redundant
+        # stretches of the recording without skipping a step on late ticks.
+        self._return_ticks += min(1.0, 60.0 * dt)
+        if self._return_ticks >= 1.0:
+            self._return_ticks -= 1.0
+            self._typing_idx = float(self._typing_return[round(self._typing_idx)])
+
     def _tick(self) -> None:
         now = time.perf_counter()
         dt = min(0.05, max(0.001, now - self._last_tick))
@@ -968,6 +1046,9 @@ class VideoPetWidget(QWidget):
         if pressed_events and self.settings.get("show_key_popups", True):
             for label, norm_x in pressed_events[:3]:
                 self._spawn_key_bubble(label, norm_x)
+
+        # Advance even when the off-work state returns before the hand animation.
+        self._advance_key_bubbles(dt)
 
         # Off-work mode: play celebration video ONCE, then hold sleeping image for the rest of off-work time
         if self._offwork_mode and (self.offwork_frames or self.offwork_sleep_frames):
@@ -998,8 +1079,13 @@ class VideoPetWidget(QWidget):
         mouse_wanted = bool(self.mouse_frames) and (not typing_wanted) and ((now - self._last_mouse_time) <= self._mouse_debounce_sec)
 
         # Priority 1: Enter desk-slam
+        from_mouse = self._state == "mouse"
         if enter_pressed and self.slam_frames:
-            if self._state in ("idle", "mouse"):
+            if self._state in ("mouse", "reach") and self.reach_frames:
+                if from_mouse:
+                    self._start_reach(returning=True)
+                self._state = "reach_to_slam"
+            elif self._state in ("idle", "mouse"):
                 self._snapshot_seam(0.09)
                 self._state = "slam"
                 self._slam_idx = self.slam_start_idle
@@ -1007,6 +1093,7 @@ class VideoPetWidget(QWidget):
             elif self._state in ("typing", "enter_typing", "retract_to_out"):
                 # Reverse from the visible pose, even on a late Enter press.
                 self._retract_fps = max(self.fps * 3.8, self._typing_idx / 0.24)
+                self._return_ticks = 0.5
                 self._state = "retract_to_slam"
             elif self._state == "slam" and self._slam_idx >= self.slam_impact_frame + 2.0:
                 self._snapshot_seam(0.06)
@@ -1027,15 +1114,15 @@ class VideoPetWidget(QWidget):
 
         if self._state == "idle":
             if typing_wanted:
-                self._snapshot_seam(0.07)
+                if not self._typing_return:
+                    self._snapshot_seam(0.07)
                 self._state = "enter_typing"
                 self._typing_idx = 0.0
                 self._typing_dir = 1.0
             elif mouse_wanted:
-                self._snapshot_seam(0.09)
-                self._state = "mouse"
-                self._mouse_idx = 0.0
-                self._mouse_dir = 1.0
+                if not self.reach_frames:
+                    self._snapshot_seam(0.09)
+                self._start_mouse()
             else:
                 if n_idle > 1:
                     self._idle_idx += self._idle_dir * self.idle_fps * dt
@@ -1046,9 +1133,14 @@ class VideoPetWidget(QWidget):
                         self._idle_idx = 0.0
                         self._idle_dir = 1.0
 
+        elif self._state in ("reach", "reach_to_slam"):
+            if not from_mouse:  # Keep the first return pose on an Enter tick.
+                self._advance_reach(dt, typing_wanted, mouse_wanted)
+
         elif self._state == "mouse":
-            # Keyboard strictly preempts mouse immediately!
-            if typing_wanted:
+            if self.reach_frames and not mouse_wanted:
+                self._start_reach(returning=True, typing=typing_wanted)
+            elif typing_wanted:
                 self._snapshot_seam(0.07)
                 self._state = "enter_typing"
                 self._typing_idx = 0.0
@@ -1068,7 +1160,8 @@ class VideoPetWidget(QWidget):
                     self._mouse_dir = 1.0
 
         elif self._state == "enter_typing":
-            self._typing_idx += self.fps * 2.40 * dt
+            step = self.fps * 2.40 * dt
+            self._typing_idx += min(1.0, step) if self._typing_return else step
             if self._typing_idx >= bridge_end:
                 self._typing_idx = bridge_end
                 self._typing_dir = 1.0
@@ -1077,7 +1170,9 @@ class VideoPetWidget(QWidget):
         elif self._state == "typing":
             # Even if mouse moves while typing, typing_wanted keeps us strictly in typing!
             if not typing_wanted:
-                self._snapshot_seam(0.06)
+                if not self._typing_return:
+                    self._snapshot_seam(0.06)
+                self._return_ticks = 0.5
                 self._retract_fps = max(self.fps * 3.6, self._typing_idx / 0.30)
                 self._state = "retract_to_out"
             else:
@@ -1092,23 +1187,23 @@ class VideoPetWidget(QWidget):
         elif self._state == "retract_to_out":
             if typing_wanted:
                 self._state = "typing" if self._typing_idx >= bridge_end else "enter_typing"
+                self._typing_dir = 1.0
             else:
                 # Retract from the displayed frame; do not teleport to bridge[16].
-                self._typing_idx -= self._retract_fps * dt
+                self._advance_return(dt)
                 if self._typing_idx <= 0.0:
                     self._typing_idx = 0.0
-                    self._snapshot_seam(0.09)
+                    if not self._typing_return:
+                        self._snapshot_seam(0.09)
                     if mouse_wanted:
-                        self._mouse_idx = 0.0
-                        self._mouse_dir = 1.0
-                        self._state = "mouse"
+                        self._start_mouse()
                     else:
                         self._idle_idx = 0.0
                         self._idle_dir = 1.0
                         self._state = "idle"
 
         elif self._state == "retract_to_slam":
-            self._typing_idx -= self._retract_fps * dt
+            self._advance_return(dt)
             if self._typing_idx <= 0.0:
                 self._typing_idx = 0.0
                 self._snapshot_seam(0.06)
@@ -1128,16 +1223,15 @@ class VideoPetWidget(QWidget):
                     self._shake_timer = 0.13
             if self._slam_idx >= n_slam - 1:
                 self._slam_idx = float(n_slam - 1)
-                self._snapshot_seam(0.11)
+                if not self._typing_return:
+                    self._snapshot_seam(0.11)
                 if self.slam_end_pose == "out":
                     if typing_wanted:
                         self._typing_idx = 0.0
                         self._typing_dir = 1.0
                         self._state = "enter_typing"
                     elif mouse_wanted:
-                        self._mouse_idx = 0.0
-                        self._mouse_dir = 1.0
-                        self._state = "mouse"
+                        self._start_mouse()
                     else:
                         self._idle_idx = 0.0
                         self._idle_dir = 1.0
@@ -1159,6 +1253,9 @@ class VideoPetWidget(QWidget):
         if self._shake_timer > 0.0:
             self._shake_timer = max(0.0, self._shake_timer - dt)
 
+        self.update()
+
+    def _advance_key_bubbles(self, dt: float) -> None:
         alive: list[KeyBubble] = []
         for b in self._bubbles:
             b.life += dt
@@ -1169,8 +1266,6 @@ class VideoPetWidget(QWidget):
                 b.vx *= 0.96
                 alive.append(b)
         self._bubbles = alive
-
-        self.update()
 
     def _draw_key_bubbles(self, painter: QPainter) -> None:
         if not self._bubbles:
