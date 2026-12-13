@@ -1,0 +1,9 @@
+* text=auto
+*.py text eol=lf
+*.md text eol=lf
+*.webp binary
+*.png binary
+*.ico binary
+*.ps1 text eol=crlf
+*.vbs text eol=crlf
+*.iss text eol=crlf

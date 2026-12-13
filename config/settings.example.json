@@ -1,0 +1,23 @@
+{
+  "skin": "piggy",
+  "size": 300,
+  "always_on_top": true,
+  "show_key_popups": true,
+  "pos": null,
+  "timer_mode": "countdown",
+  "work_start_ts": null,
+  "work_start_date": "",
+  "off_work_time": "18:00",
+  "work_accum_sec": 0.0,
+  "work_paused": false,
+  "auto_weekday": true,
+  "weekday_skin": {
+    "0": "mon_suit",
+    "1": "tue_shirt",
+    "2": "wed_plaid",
+    "3": "thu_knit",
+    "4": "fri_hoodie",
+    "5": "piggy",
+    "6": "bear"
+  }
+}

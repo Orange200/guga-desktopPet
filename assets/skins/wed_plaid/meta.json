@@ -1,0 +1,20 @@
+{
+  "id": "wed_plaid",
+  "name": "周三·细格衬衫",
+  "fps": 22.38,
+  "mouse_fps": 22.38,
+  "slam_fps": 30.0,
+  "idle_fps": 7.0,
+  "slam_start_idle": 2.0,
+  "slam_start_retract": 12.0,
+  "slam_impact_frame": 38,
+  "slam_end_pose": "out",
+  "frame_size": 440,
+  "source": "bear-layered-v5",
+  "frame_counts": {
+    "idle": 6,
+    "typing": 97,
+    "mouse": 97,
+    "slam": 51
+  }
+}
